@@ -1,0 +1,245 @@
+{% assign collection_without_filter = collections[collection.handle] %}
+{% assign min_price = collection_without_filter.products | map: 'price_min' | sort | first | divided_by: 100 %}
+{% assign max_price = collection_without_filter.products | map: 'price_max' | sort | last | divided_by: 100 %}
+<price-range-custom data-min-price="{{ min_price }}" data-max-price="{{ max_price }}" data-currency-symbol="{{ cart.currency.symbol}}">
+<input type="hidden" name="filter.v.price.gte" id="price-min-input">
+  <input type="hidden" name="filter.v.price.lte" id="price-max-input">
+<div class="price-container" data-filter-price="{{ filter.min_value.value }}">
+    <div class="slider-container">
+        <div class="slider-track"></div>
+        <div class="slider-range"></div>
+        <div class="slider-thumb" id="min-thumb" style="left: 0%"></div>
+        <div class="slider-thumb" id="max-thumb" style="left: 100%"></div>
+        <div class="price-value" id="min-value" style="left: 0%">{{ min_price }}</div>
+        <div class="price-value" id="max-value" style="left: 100%">{{ max_price }}</div>
+    </div>
+</div>
+</price-range-custom>
+
+{% comment %} <script>
+    var rangeElement = document.querySelector("price-range-custom");
+    const minThumb = document.getElementById('min-thumb');
+    const maxThumb = document.getElementById('max-thumb');
+    const minValue = document.getElementById('min-value');
+    const maxValue = document.getElementById('max-value');
+    const sliderRange = document.querySelector('.slider-range');
+    const sliderContainer = document.querySelector('.slider-container');
+    
+    var minPrice = parseInt(rangeElement.dataset.minPrice);
+    console.log("minPrice----", minPrice);
+    var maxPrice = parseInt(rangeElement.dataset.maxPrice);
+    console.log("maxPrice----", maxPrice);
+    var currencySymbol = rangeElement.dataset.currencySymbol;
+    console.log("currencySymbol----", currencySymbol);
+    
+    let activeThumb = null;
+    let isDragging = false;
+    let currentMinVal = parseInt(minPrice);
+    let currentMaxVal = parseInt(maxPrice);
+    
+    // Initialize slider from URL parameters
+    function initializeSliderFromURL() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const minParam = urlParams.get('filter.v.price.gte');
+        const maxParam = urlParams.get('filter.v.price.lte');
+        
+        if (minParam !== null) {
+            currentMinVal = parseInt(minParam);
+        }
+        if (maxParam !== null) {
+            currentMaxVal = parseInt(maxParam);
+        }
+        
+        // Calculate initial positions
+        const minPercent = ((currentMinVal - minPrice) / (maxPrice - minPrice)) * 100;
+        const maxPercent = ((currentMaxVal - minPrice) / (maxPrice - minPrice)) * 100;
+        
+        // Set thumb positions
+        minThumb.style.left = `${currencySymbol}{minPercent}%`;
+        maxThumb.style.left = `${currencySymbol}{maxPercent}%`;
+        
+        // Update slider display
+        updateSlider();
+    }
+    
+    function updateSlider() {
+        const minPercent = parseFloat(minThumb.style.left);
+        const maxPercent = parseFloat(maxThumb.style.left);
+
+        console.log("maxPercent-----", maxPercent, sliderRange)
+        console.log("minPercent-----", minPercent, sliderRange)
+        
+        // Update range bar
+        sliderRange.style.left = `${minPercent}%`;
+        sliderRange.style.width = `${maxPercent - minPercent}%`;
+        
+        // Update values
+        currentMinVal = Math.round(minPrice + (maxPrice - minPrice) * minPercent / 100);
+        currentMaxVal = Math.round(minPrice + (maxPrice - minPrice) * maxPercent / 100);
+        
+        minValue.textContent = `${currencySymbol}${currentMinVal}`;
+        maxValue.textContent = `${currencySymbol}${currentMaxVal}`;
+        
+        // Update value positions
+        minValue.style.left = `${currencySymbol}{minPercent}%`;
+        maxValue.style.left = `${currencySymbol}{maxPercent}%`;
+    }
+    
+    function updateURL() {
+        const url = new URL(window.location.href);
+        
+        if (currentMinVal === minPrice && currentMaxVal === maxPrice) {
+            url.searchParams.delete('filter.v.price.gte');
+            url.searchParams.delete('filter.v.price.lte');
+        } else {
+            url.searchParams.set('filter.v.price.gte', currentMinVal);
+            url.searchParams.set('filter.v.price.lte', currentMaxVal);
+        }
+        
+        // Update URL without reloading
+        window.history.pushState({}, '', url);
+        
+        // Trigger collection update
+        fetchCollectionData(url);
+    }
+    
+    async function fetchCollectionData(url) {
+        try {
+            const response = await fetch(`${url}&section_id={{ section.id }}`);
+            const html = await response.text();
+            
+            // Create temporary DOM to parse response
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(html, 'text/html');
+            
+            // Update product grid
+            const newGrid = doc.querySelector('#product-grid');
+            const currentGrid = document.querySelector('#product-grid');
+            if (newGrid && currentGrid) {
+                currentGrid.innerHTML = newGrid.innerHTML;
+            }
+            
+            // Update active filters
+            const newFilters = doc.querySelector('.active-filters');
+            const currentFilters = document.querySelector('.active-filters');
+            if (newFilters && currentFilters) {
+                currentFilters.innerHTML = newFilters.innerHTML;
+            }
+            
+            // Reinitialize components
+            if (window.Shopify && window.Shopify.PaymentButton) {
+                window.Shopify.PaymentButton.init();
+            }
+            
+            // Reinitialize slider after content update
+            initializeSliderFromURL();
+        } catch (error) {
+            console.error('Error updating collection:', error);
+        }
+    }
+    
+    function handleMouseDown(e) {
+        activeThumb = e.target;
+        isDragging = true;
+        document.addEventListener('mousemove', handleMouseMove);
+        document.addEventListener('mouseup', handleMouseUp);
+    }
+    
+    function handleMouseMove(e) {
+        if (!isDragging || !activeThumb) return;
+        
+        const rect = sliderContainer.getBoundingClientRect();
+        const percent = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        
+        if (activeThumb === minThumb) {
+            const maxPercent = parseFloat(maxThumb.style.left);
+            minThumb.style.left = `${Math.min(percent, maxPercent)}%`;
+        } else {
+            const minPercent = parseFloat(minThumb.style.left);
+            maxThumb.style.left = `${Math.max(percent, minPercent)}%`;
+        }
+        
+        updateSlider();
+    }
+    
+    function handleMouseUp() {
+        if (isDragging) {
+            isDragging = false;
+            activeThumb = null;
+            document.removeEventListener('mousemove', handleMouseMove);
+            document.removeEventListener('mouseup', handleMouseUp);
+            
+            // Update URL and collection
+            updateURL();
+        }
+    }
+    
+    minThumb.addEventListener('mousedown', handleMouseDown);
+    maxThumb.addEventListener('mousedown', handleMouseDown);
+    
+    // Initialize slider from URL on page load
+    initializeSliderFromURL();
+</script> {% endcomment %}
+<style>
+    price-range-custom {
+        width: 100%;
+        display: block;
+    }
+    .price-container {
+        width: 100%;
+        padding: 20px;
+    }
+    
+    .price-label {
+        font-size: 14px;
+        font-weight: 600;
+        margin-bottom: 16px;
+        color: #333;
+        text-align: center;
+    }
+    
+    .slider-container {
+        position: relative;
+        height: 40px;
+        margin-bottom: 8px;
+    }
+    
+    .slider-track {
+        position: absolute;
+        top: 50%;
+        left: 0;
+        right: 0;
+        height: 2px;
+        background-color: #ddd;
+        transform: translateY(-50%);
+    }
+    
+    .slider-range {
+        position: absolute;
+        top: 50%;
+        height: 2px;
+        background-color: #000;
+        transform: translateY(-50%);
+    }
+    
+    .slider-thumb {
+        position: absolute;
+        top: 50%;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background-color: #000;
+        transform: translate(-50%, -50%);
+        cursor: pointer;
+        z-index: 2;
+    }
+    
+    .price-value {
+        position: absolute;
+        top: 100%;
+        font-size: 12px;
+        color: #333;
+        transform: translateX(-50%);
+        margin-top: 8px;
+    }
+</style>
